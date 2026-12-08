@@ -95,7 +95,9 @@ pipeline {
 
                                 withEnv([
                                     "JAVA_HOME=${jdkHome}",
-                                    "PATH+JDK=${jdkHome}/bin"
+                                    "PATH+JDK=${jdkHome}/bin",
+                                    // Shows maven-wrapper.jar download errors instead of failing silently
+                                    "MVNW_VERBOSE=true"
                                 ]) {
 
                                     sh(
