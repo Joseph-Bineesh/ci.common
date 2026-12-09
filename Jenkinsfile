@@ -105,26 +105,40 @@ pipeline {
                                         script: 'java -version'
                                     )
 
+                                    // Maven Central can return HTTP 429 (rate limiting) to shared agent IPs.
+                                    // Bootstrap the wrapper jar and Maven distribution with retries and backoff.
+                                    def bootstrapWrapper = '''
+                                        chmod +x mvnw
+                                        for i in 1 2 3 4 5 6; do
+                                            ./mvnw -v && break
+                                            if [ "$i" -eq 6 ]; then
+                                                echo "Maven wrapper bootstrap failed after $i attempts"
+                                                exit 1
+                                            fi
+                                            echo "Maven wrapper bootstrap failed (attempt $i), retrying in $((i * 30))s"
+                                            sleep $((i * 30))
+                                        done
+                                    '''
+
                                     dir('ci.ant') {
                                         sh(
+                                            label: "[${cell}] Bootstrap ci.ant Maven wrapper",
+                                            script: bootstrapWrapper
+                                        )
+                                        sh(
                                             label: "[${cell}] Build ci.ant",
-                                            script: '''
-                                                chmod +x mvnw
-                                                ./mvnw -V clean install -ntp -DskipTests
-                                            '''
+                                            script: './mvnw -V clean install -ntp -DskipTests'
                                         )
                                     }
 
                                     sh(
-                                        label: "[${cell}] chmod +x mvnw",
-                                        script: 'chmod +x mvnw'
+                                        label: "[${cell}] Bootstrap ci.common Maven wrapper",
+                                        script: bootstrapWrapper
                                     )
 
                                     sh(
                                         label: "[${cell}] Build and Test ci.common",
-                                        script: '''
-                                            ./mvnw -V clean install -ntp
-                                        '''
+                                        script: './mvnw -V clean install -ntp'
                                     )
                                 }
                             }
