@@ -70,8 +70,8 @@ pipeline {
                     stage('Checkout ci.ant') {
                         steps {
                             script {
-                                // ci.ant url and branch are defined in ci-config.yaml
-                                def ciConfig = readYaml(file: 'ci-config.yaml')
+                                // ci.ant url and branch are defined in jenkins/ci-config.yaml
+                                def ciConfig = readYaml(file: 'jenkins/ci-config.yaml')
 
                                 dir('ci.ant') {
                                     git(
