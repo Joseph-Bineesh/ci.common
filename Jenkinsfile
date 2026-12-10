@@ -49,8 +49,9 @@ pipeline {
                 }
 
                 agent {
-                    // '!windows' keeps Linux cells off the Windows agent (an empty label matches any agent)
-                    label "${env.PLATFORM == 'windows' ? 'windows' : '!windows'}"
+                    // An empty label matches any agent, including the Windows one (no git there).
+                    // An agent's name is an implicit label, so this keeps Linux cells off that agent.
+                    label "${env.PLATFORM == 'windows' ? 'windows' : '!common-components-windows-agent'}"
                 }
 
                 environment {
