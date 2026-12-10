@@ -1,3 +1,6 @@
+// Global: read once from ci-config.yaml in the 'Load CI config' stage and shared by all stages
+def ciConfig
+
 pipeline {
 
     agent none
@@ -16,6 +19,17 @@ pipeline {
     }
 
     stages {
+
+        stage('Load CI config') {
+            steps {
+                node {
+                    checkout scm
+                    script {
+                        ciConfig = readYaml(file: 'ci-config.yaml')
+                    }
+                }
+            }
+        }
 
         stage('PR Verification') {
 
@@ -52,6 +66,11 @@ pipeline {
                     label "${env.PLATFORM == 'windows' ? 'windows' : ''}"
                 }
 
+                environment {
+                    LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
+                    LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
+                }
+
                 stages {
 
                     stage('Checkout ci.common') {
@@ -64,8 +83,8 @@ pipeline {
                         steps {
                             dir('ci.ant') {
                                 git(
-                                    url: 'https://github.com/OpenLiberty/ci.ant.git',
-                                    branch: 'main'
+                                    url: ciConfig.ciAnt.url,
+                                    branch: ciConfig.ciAnt.branch
                                 )
                             }
                         }
@@ -122,12 +141,8 @@ pipeline {
 
                                     dir('ci.ant') {
                                         sh(
-                                            label: "[${cell}] Bootstrap ci.ant Maven wrapper",
-                                            script: bootstrapWrapper
-                                        )
-                                        sh(
                                             label: "[${cell}] Build ci.ant",
-                                            script: './mvnw -V clean install -ntp -DskipTests'
+                                            script: 'mvn -V clean install -ntp -DskipTests -Dinvoker.skip=true'
                                         )
                                     }
 
@@ -136,10 +151,12 @@ pipeline {
                                         script: bootstrapWrapper
                                     )
 
-                                    sh(
-                                        label: "[${cell}] Build and Test ci.common",
-                                        script: './mvnw -V clean install -ntp'
-                                    )
+                                    withArtifactory {
+                                        sh(
+                                            label: "[${cell}] Build and Test ci.common",
+                                            script: './mvnw -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp'
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -177,5 +194,15 @@ pipeline {
                 }
             }
         }
+    }
+}
+
+// Runs the body with the Liberty Tools Artifactory mirror settings.xml available as
+// LT_ARTIFACTORY_SETTINGS_FILE (credentials come from the matrix environment block).
+def withArtifactory(Closure body) {
+    configFileProvider([
+        configFile(fileId: 'liberty.tools.artifactory.settings.xml', variable: 'LT_ARTIFACTORY_SETTINGS_FILE')
+    ]) {
+        body()
     }
 }
