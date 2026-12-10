@@ -1,6 +1,3 @@
-// Global: read once from ci-config.yaml in the 'Load CI config' stage and shared by all stages
-def ciConfig
-
 pipeline {
 
     agent none
@@ -19,17 +16,6 @@ pipeline {
     }
 
     stages {
-
-        stage('Load CI config') {
-            steps {
-                node {
-                    checkout scm
-                    script {
-                        ciConfig = readYaml(file: 'ci-config.yaml')
-                    }
-                }
-            }
-        }
 
         stage('PR Verification') {
 
@@ -81,11 +67,16 @@ pipeline {
 
                     stage('Checkout ci.ant') {
                         steps {
-                            dir('ci.ant') {
-                                git(
-                                    url: ciConfig.ciAnt.url,
-                                    branch: ciConfig.ciAnt.branch
-                                )
+                            script {
+                                // ci.ant url and branch are defined in ci-config.yaml
+                                def ciConfig = readYaml(file: 'ci-config.yaml')
+
+                                dir('ci.ant') {
+                                    git(
+                                        url: ciConfig.ciAnt.url,
+                                        branch: ciConfig.ciAnt.branch
+                                    )
+                                }
                             }
                         }
                     }
