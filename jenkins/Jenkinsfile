@@ -5,7 +5,7 @@ pipeline {
     parameters {
         booleanParam(
             name: 'RUN_WINDOWS',
-            defaultValue: false,
+            defaultValue: true,
             description: 'Run Windows build and tests'
         )
     }
@@ -88,6 +88,7 @@ pipeline {
                             script {
 
                                 def cell = "${env.PLATFORM} / Java ${env.JAVA_VERSION}"
+                                def sep = isUnix() ? '/' : '\\'
 
                                 def jdkTool = env.PLATFORM == 'linux'
                                     ? "jdk${env.JAVA_VERSION}"
@@ -95,11 +96,18 @@ pipeline {
 
                                 def jdkRoot = tool name: jdkTool, type: 'jdk'
 
-                                def jdkHome = sh(
-                                    label: "[${cell}] Locate JDK home",
-                                    script: "find ${jdkRoot} -maxdepth 2 -name 'java' -path '*/bin/java' | head -1 | sed 's|/bin/java||'",
-                                    returnStdout: true
-                                ).trim()
+                                // The JDK archive unpacks into a nested folder; find the directory that contains bin/java
+                                def jdkHome = isUnix()
+                                    ? sh(
+                                        label: "[${cell}] Locate JDK home",
+                                        script: "find ${jdkRoot} -maxdepth 2 -name 'java' -path '*/bin/java' | head -1 | sed 's|/bin/java||'",
+                                        returnStdout: true
+                                    ).trim()
+                                    : powershell(
+                                        label: "[${cell}] Locate JDK home",
+                                        script: "(Get-ChildItem -Path '${jdkRoot}' -Recurse -Depth 2 -Filter java.exe | Where-Object { \$_.Directory.Name -eq 'bin' } | Select-Object -First 1).Directory.Parent.FullName",
+                                        returnStdout: true
+                                    ).trim()
 
                                 if (!jdkHome) {
                                     jdkHome = jdkRoot
@@ -107,32 +115,31 @@ pipeline {
 
                                 withEnv([
                                     "JAVA_HOME=${jdkHome}",
-                                    "PATH+JDK=${jdkHome}/bin",
+                                    "PATH+JDK=${jdkHome}${sep}bin",
                                     // Shows maven-wrapper.jar download errors instead of failing silently
                                     "MVNW_VERBOSE=true"
                                 ]) {
 
-                                    sh(
-                                        label: "[${cell}] java -version",
-                                        script: 'java -version'
-                                    )
+                                    runScript("[${cell}] java -version", 'java -version', 'java -version')
 
                                     dir('ci.ant') {
                                         withArtifactory {
-                                            sh(
-                                                label: "[${cell}] Build ci.ant",
-                                                script: 'mvn -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp -DskipTests -Dinvoker.skip=true'
+                                            runScript(
+                                                "[${cell}] Build ci.ant",
+                                                'mvn -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp -DskipTests -Dinvoker.skip=true',
+                                                'call mvn -V clean install -s "%LT_ARTIFACTORY_SETTINGS_FILE%" -ntp -DskipTests -Dinvoker.skip=true'
                                             )
                                         }
                                     }
 
                                     withArtifactory {
-                                        sh(
-                                            label: "[${cell}] Build and Test ci.common",
-                                            script: '''
+                                        runScript(
+                                            "[${cell}] Build and Test ci.common",
+                                            '''
                                                 chmod +x mvnw
                                                 ./mvnw -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp
-                                            '''
+                                            ''',
+                                            'call mvnw.cmd -V clean install -s "%LT_ARTIFACTORY_SETTINGS_FILE%" -ntp'
                                         )
                                     }
                                 }
@@ -159,7 +166,8 @@ pipeline {
 
                             } else {
 
-                                bat "for /r . %f in (TEST-*.xml) do ren \"%f\" \"%~nf-windows-java${env.JAVA_VERSION}.xml\""
+                                // %% is required inside a batch file (the bat step runs the script as one)
+                                bat "for /r . %%f in (TEST-*.xml) do ren \"%%f\" \"%%~nf-windows-java${env.JAVA_VERSION}.xml\""
 
                                 junit(
                                     allowEmptyResults: true,
@@ -172,6 +180,15 @@ pipeline {
                 }
             }
         }
+    }
+}
+
+// Runs a shell script on Linux or a batch script on Windows
+def runScript(String label, String shScript, String batScript) {
+    if (isUnix()) {
+        sh(label: label, script: shScript)
+    } else {
+        bat(label: label, script: batScript)
     }
 }
 
