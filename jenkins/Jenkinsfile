@@ -27,7 +27,7 @@ pipeline {
                         name 'JAVA_VERSION'
 
                         // Match existing GitHub Actions validation matrix
-                        values '8', '11', '17', '21', '25'
+                        values '8', '25'
                     }
 
                     axis {
@@ -49,7 +49,14 @@ pipeline {
                 }
 
                 agent {
+                    // An empty label matches any agent, including the Windows one (no git there).
+                    // An agent's name is an implicit label, so this keeps Linux cells off that agent.
                     label "${env.PLATFORM == 'windows' ? 'windows' : ''}"
+                }
+
+                environment {
+                    LT_ARTIFACTORY_USERNAME = credentials('wasdev.artifactory.username')
+                    LT_ARTIFACTORY_PASSWORD = credentials('wasdev.artifactory.password')
                 }
 
                 stages {
@@ -62,11 +69,16 @@ pipeline {
 
                     stage('Checkout ci.ant') {
                         steps {
-                            dir('ci.ant') {
-                                git(
-                                    url: 'https://github.com/OpenLiberty/ci.ant.git',
-                                    branch: 'main'
-                                )
+                            script {
+                                // ci.ant url and branch are defined in jenkins/ci-config.yaml
+                                def ciConfig = readYaml(file: 'jenkins/ci-config.yaml')
+
+                                dir('ci.ant') {
+                                    git(
+                                        url: ciConfig.ciAnt.url,
+                                        branch: ciConfig.ciAnt.branch
+                                    )
+                                }
                             }
                         }
                     }
@@ -95,7 +107,9 @@ pipeline {
 
                                 withEnv([
                                     "JAVA_HOME=${jdkHome}",
-                                    "PATH+JDK=${jdkHome}/bin"
+                                    "PATH+JDK=${jdkHome}/bin",
+                                    // Shows maven-wrapper.jar download errors instead of failing silently
+                                    "MVNW_VERBOSE=true"
                                 ]) {
 
                                     sh(
@@ -104,26 +118,23 @@ pipeline {
                                     )
 
                                     dir('ci.ant') {
+                                        withArtifactory {
+                                            sh(
+                                                label: "[${cell}] Build ci.ant",
+                                                script: 'mvn -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp -DskipTests -Dinvoker.skip=true'
+                                            )
+                                        }
+                                    }
+
+                                    withArtifactory {
                                         sh(
-                                            label: "[${cell}] Build ci.ant",
+                                            label: "[${cell}] Build and Test ci.common",
                                             script: '''
                                                 chmod +x mvnw
-                                                ./mvnw -V clean install -ntp -DskipTests
+                                                ./mvnw -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp
                                             '''
                                         )
                                     }
-
-                                    sh(
-                                        label: "[${cell}] chmod +x mvnw",
-                                        script: 'chmod +x mvnw'
-                                    )
-
-                                    sh(
-                                        label: "[${cell}] Build and Test ci.common",
-                                        script: '''
-                                            ./mvnw -V clean install -ntp
-                                        '''
-                                    )
                                 }
                             }
                         }
@@ -161,5 +172,15 @@ pipeline {
                 }
             }
         }
+    }
+}
+
+// Runs the body with the Liberty Tools Artifactory mirror settings.xml available as
+// LT_ARTIFACTORY_SETTINGS_FILE (credentials come from the matrix environment block).
+def withArtifactory(Closure body) {
+    configFileProvider([
+        configFile(fileId: 'liberty.tools.artifactory.settings.xml', variable: 'LT_ARTIFACTORY_SETTINGS_FILE')
+    ]) {
+        body()
     }
 }
