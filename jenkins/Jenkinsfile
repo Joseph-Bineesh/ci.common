@@ -92,12 +92,15 @@ pipeline {
                                             if (isUnix()) {
                                                 sh(
                                                     label: "[${cell}] Build ci.ant",
-                                                    script: 'mvn -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp -DskipTests -Dinvoker.skip=true'
+                                                    script: '''
+                                                        chmod +x mvnw
+                                                        ./mvnw -V clean install -s "$LT_ARTIFACTORY_SETTINGS_FILE" -ntp -DskipTests -Dinvoker.skip=true
+                                                    '''
                                                 )
                                             } else {
                                                 bat(
                                                     label: "[${cell}] Build ci.ant",
-                                                    script: 'mvn -V clean install -s "%LT_ARTIFACTORY_SETTINGS_FILE%" -ntp -DskipTests -Dinvoker.skip=true'
+                                                    script: '.\\mvnw.cmd -V clean install -s "%LT_ARTIFACTORY_SETTINGS_FILE%" -ntp -DskipTests -Dinvoker.skip=true'
                                                 )
                                             }
                                         }
